@@ -1,0 +1,1189 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Celda de Manufactura — Simulación 3D del Proceso</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#080a0d;
+    --panel:#12161c;
+    --panel2:#171d24;
+    --panel3:#1b222a;
+    --border:#242c36;
+    --border-soft:#1a212a;
+    --text:#e9eef2;
+    --muted:#7c8794;
+    --muted2:#5b6570;
+    --amber:#ff9d3d;
+    --blue:#4bb8ff;
+    --mint:#3fe0a5;
+    --magenta:#ff5fa8;
+    --radius:14px;
+    --radius-sm:8px;
+  }
+  *{box-sizing:border-box;}
+  html,body{margin:0;padding:0;width:100%;height:100%;background:var(--bg);overflow:hidden;
+    font-family:'Space Grotesk',sans-serif;color:var(--text);}
+  #viewport{position:absolute;inset:0;}
+  canvas{display:block;width:100%;height:100%;cursor:grab;}
+  canvas.dragging{cursor:grabbing;}
+  ::-webkit-scrollbar{width:6px;height:6px;}
+  ::-webkit-scrollbar-thumb{background:#2a323b;border-radius:4px;}
+
+  .module{
+    background:var(--panel);border:1px solid var(--border);border-radius:var(--radius);
+    box-shadow:0 8px 24px rgba(0,0,0,.35);
+  }
+  .module-head{
+    font-family:'JetBrains Mono',monospace;font-size:9.5px;letter-spacing:.14em;
+    color:var(--muted);text-transform:uppercase;padding:10px 12px 0;
+  }
+
+  /* ---------- top bar ---------- */
+  #topbar{
+    position:absolute;top:0;left:0;right:0;
+    display:flex;align-items:flex-start;justify-content:space-between;
+    padding:16px 18px;
+    background:linear-gradient(to bottom, rgba(8,10,13,0.95), rgba(8,10,13,0));
+    pointer-events:none;z-index:20;
+  }
+  #topbar .brand{display:flex;flex-direction:column;gap:2px;pointer-events:auto;}
+  #topbar .eyebrow{
+    font-family:'JetBrains Mono',monospace;font-size:10px;letter-spacing:.16em;
+    color:var(--amber);text-transform:uppercase;display:flex;align-items:center;gap:8px;
+  }
+  #topbar .eyebrow .livedot{width:6px;height:6px;border-radius:50%;background:var(--muted2);}
+  #topbar .eyebrow .livedot.running{background:var(--mint);box-shadow:0 0 8px var(--mint);animation:pulse 1.4s ease-in-out infinite;}
+  @keyframes pulse{0%,100%{opacity:1;}50%{opacity:.35;}}
+  #topbar h1{font-size:16px;font-weight:600;margin:2px 0 0;letter-spacing:.01em;}
+  #topbar .sub{font-family:'JetBrains Mono',monospace;font-size:10.5px;color:var(--muted);margin-top:2px;}
+
+  #cyclebadge{
+    pointer-events:auto;
+    font-family:'JetBrains Mono',monospace;font-size:10.5px;color:var(--text);
+    background:var(--panel);border:1px solid var(--border);border-radius:var(--radius-sm);
+    padding:8px 12px;text-align:right;display:flex;gap:14px;align-items:center;
+  }
+  #cyclebadge .metric{display:flex;flex-direction:column;gap:1px;align-items:flex-end;}
+  #cyclebadge .metric b{font-size:13px;color:var(--mint);font-weight:600;}
+  #cyclebadge .metric span{font-size:8.5px;color:var(--muted);letter-spacing:.08em;text-transform:uppercase;}
+
+  /* ---------- left dock: modular groups ---------- */
+  #leftdock{
+    position:absolute;left:16px;top:50%;transform:translateY(-50%);
+    display:flex;flex-direction:column;gap:10px;z-index:15;width:190px;
+  }
+  .modgroup{padding-bottom:8px;}
+  .modgroup .tiles{display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:8px;}
+  .modgroup.single .tiles{grid-template-columns:1fr;}
+  .vtile{
+    all:unset;cursor:pointer;box-sizing:border-box;
+    font-family:'JetBrains Mono',monospace;font-size:10.5px;letter-spacing:.01em;
+    color:var(--text);background:var(--panel2);border:1px solid var(--border-soft);
+    padding:9px 8px;border-radius:9px;text-align:left;
+    display:flex;flex-direction:column;gap:5px;
+    transition:background .15s ease,border-color .15s ease,transform .1s ease;
+  }
+  .vtile:hover{background:var(--panel3);}
+  .vtile .dot{width:6px;height:6px;border-radius:50%;background:var(--muted2);}
+  .vtile.active{border-color:rgba(255,157,61,.5);background:rgba(255,157,61,.10);color:var(--amber);}
+  .vtile.active .dot{background:var(--amber);box-shadow:0 0 6px var(--amber);}
+  .vtile.active[data-accent="blue"]{border-color:rgba(75,184,255,.5);background:rgba(75,184,255,.10);color:var(--blue);}
+  .vtile.active[data-accent="blue"] .dot{background:var(--blue);box-shadow:0 0 6px var(--blue);}
+  .vtile.active[data-accent="mint"]{border-color:rgba(63,224,165,.5);background:rgba(63,224,165,.10);color:var(--mint);}
+  .vtile.active[data-accent="mint"] .dot{background:var(--mint);box-shadow:0 0 6px var(--mint);}
+
+  /* ---------- right dock ---------- */
+  #rightdock{position:absolute;right:16px;top:16px;z-index:15;display:flex;flex-direction:column;gap:10px;align-items:flex-end;width:186px;}
+  .modgroup .rows{display:flex;flex-direction:column;gap:6px;padding:8px;}
+  .togglebtn{
+    all:unset;cursor:pointer;width:100%;box-sizing:border-box;
+    font-family:'JetBrains Mono',monospace;font-size:10.5px;letter-spacing:.02em;
+    color:var(--muted);background:var(--panel2);border:1px solid var(--border-soft);
+    padding:8px 10px;border-radius:9px;display:flex;align-items:center;justify-content:space-between;gap:8px;
+  }
+  .togglebtn.on{color:var(--mint);border-color:rgba(63,224,165,.35);background:rgba(63,224,165,.08);}
+  .togglebtn .sw{width:26px;height:14px;border-radius:8px;background:#2a323b;position:relative;flex:none;}
+  .togglebtn .sw i{position:absolute;top:2px;left:2px;width:10px;height:10px;border-radius:50%;background:var(--muted);transition:all .15s ease;}
+  .togglebtn.on .sw{background:rgba(63,224,165,.25);}
+  .togglebtn.on .sw i{left:14px;background:var(--mint);}
+
+  /* ---------- info panel ---------- */
+  #infopanel{
+    position:absolute;right:16px;top:96px;width:280px;max-height:calc(100% - 260px);
+    overflow-y:auto;z-index:15;
+    transform:translateX(320px);opacity:0;pointer-events:none;
+    transition:transform .25s ease, opacity .25s ease;
+  }
+  #infopanel.open{transform:translateX(0);opacity:1;pointer-events:auto;}
+  #infopanel .ihead{padding:14px 14px 8px;border-bottom:1px solid var(--border-soft);}
+  #infopanel .ihead h2{font-size:13px;margin:4px 0 0;font-weight:600;}
+  #infopanel .isection{padding:10px 14px;border-bottom:1px solid var(--border-soft);}
+  #infopanel .isection h3{
+    font-family:'JetBrains Mono',monospace;font-size:9.5px;letter-spacing:.08em;color:var(--muted);
+    text-transform:uppercase;margin:0 0 6px;
+  }
+  .specrow{display:flex;justify-content:space-between;gap:10px;font-size:11px;padding:3px 0;line-height:1.35;}
+  .specrow .k{color:var(--text);}
+  .specrow .v{font-family:'JetBrains Mono',monospace;color:var(--muted);text-align:right;}
+  .flag{display:inline-block;font-family:'JetBrains Mono',monospace;font-size:8px;letter-spacing:.05em;padding:1px 5px;border-radius:3px;margin-left:5px;vertical-align:1px;}
+  .flag.param{background:rgba(255,95,168,.12);color:var(--magenta);border:1px solid rgba(255,95,168,.3);}
+  #infopanel .note{font-size:10.5px;color:var(--muted);line-height:1.5;padding:10px 14px;}
+
+  /* ---------- bottom playback module ---------- */
+  #playdock{
+    position:absolute;left:50%;bottom:16px;transform:translateX(-50%);
+    z-index:20;width:min(920px, calc(100% - 32px));
+    padding:14px 18px 12px;
+  }
+  .pd-row{display:flex;align-items:center;gap:14px;}
+  #playBtn{
+    all:unset;cursor:pointer;flex:none;
+    width:46px;height:46px;border-radius:50%;
+    display:flex;align-items:center;justify-content:center;
+    background:linear-gradient(160deg,var(--mint),#22a375);
+    box-shadow:0 4px 16px rgba(63,224,165,.35);
+    transition:transform .12s ease;
+  }
+  #playBtn:hover{transform:scale(1.05);}
+  #playBtn svg{width:18px;height:18px;fill:#08120d;}
+  #resetBtn{
+    all:unset;cursor:pointer;flex:none;width:36px;height:36px;border-radius:50%;
+    display:flex;align-items:center;justify-content:center;
+    background:var(--panel2);border:1px solid var(--border-soft);color:var(--muted);
+  }
+  #resetBtn:hover{color:var(--text);border-color:var(--border);}
+  #resetBtn svg{width:15px;height:15px;fill:currentColor;}
+
+  .speedgroup{display:flex;gap:3px;background:var(--panel2);border:1px solid var(--border-soft);border-radius:20px;padding:3px;flex:none;}
+  .speedbtn{all:unset;cursor:pointer;font-family:'JetBrains Mono',monospace;font-size:10px;color:var(--muted);padding:5px 10px;border-radius:16px;}
+  .speedbtn.active{background:var(--mint);color:#08120d;font-weight:600;}
+
+  .pd-timer{font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--muted);flex:none;min-width:44px;}
+  .pd-timer b{color:var(--text);}
+
+  .pd-stagewrap{flex:1;min-width:0;}
+  .pd-track{position:relative;height:3px;background:var(--border-soft);border-radius:2px;margin:0 6px;}
+  .pd-fill{position:absolute;left:0;top:0;height:100%;background:linear-gradient(90deg,var(--amber),var(--mint));border-radius:2px;width:0%;transition:width .05s linear;}
+  .pd-stages{display:flex;justify-content:space-between;margin-top:9px;padding:0 0px;}
+  .pd-stage{display:flex;flex-direction:column;align-items:center;gap:5px;flex:1;position:relative;}
+  .pd-stage .node{width:9px;height:9px;border-radius:50%;background:var(--panel3);border:2px solid var(--border);transition:all .2s ease;}
+  .pd-stage .lbl{font-family:'JetBrains Mono',monospace;font-size:8.5px;letter-spacing:.04em;color:var(--muted2);text-transform:uppercase;text-align:center;transition:color .2s ease;}
+  .pd-stage.done .node{background:var(--mint);border-color:var(--mint);}
+  .pd-stage.done .lbl{color:var(--muted);}
+  .pd-stage.active .node{background:var(--amber);border-color:var(--amber);box-shadow:0 0 10px var(--amber);transform:scale(1.3);}
+  .pd-stage.active .lbl{color:var(--amber);}
+
+  @media (max-width:900px){
+    #leftdock{display:none;}
+    #rightdock{width:150px;}
+    #playdock{padding:10px 12px;}
+    .pd-stage .lbl{display:none;}
+    #topbar h1{font-size:13px;}
+    #cyclebadge .metric span{display:none;}
+  }
+  @media (max-width:600px){
+    #rightdock{top:auto;bottom:200px;right:10px;width:auto;}
+    #rightdock .modgroup .rows{flex-direction:row;}
+    #rightdock .togglebtn{width:auto;padding:8px;}
+    #rightdock .togglebtn span.lbl{display:none;}
+    #infopanel{width:calc(100% - 24px);right:12px;}
+  }
+
+  #loading{
+    position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+    background:var(--bg);z-index:50;flex-direction:column;gap:10px;
+  }
+  #loading .spin{width:26px;height:26px;border-radius:50%;border:2px solid var(--border);border-top-color:var(--amber);animation:spin 0.8s linear infinite;}
+  #loading .ltext{font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--muted);letter-spacing:.05em;}
+  @keyframes spin{to{transform:rotate(360deg);}}
+</style>
+</head>
+<body>
+
+<div id="loading"><div class="spin"></div><div class="ltext">CARGANDO MODELO 3D…</div></div>
+
+<div id="viewport"></div>
+
+<div id="topbar">
+  <div class="brand">
+    <div class="eyebrow"><span class="livedot" id="liveDot"></span>Layout conceptual · simulación de proceso</div>
+    <h1>Celda de Ensamble — Módulo Electrónico Automotriz</h1>
+    <div class="sub">KUKA · UR5e · Banda transportadora · Visión · AMR (3 pisos)</div>
+  </div>
+  <div id="cyclebadge">
+    <div class="metric"><b id="cycleCount">0</b><span>Ciclos</span></div>
+    <div class="metric"><b id="cycleStage">Detenido</b><span>Etapa</span></div>
+  </div>
+</div>
+
+<div id="leftdock">
+  <div class="module modgroup">
+    <div class="module-head">Vistas generales</div>
+    <div class="tiles">
+      <button class="vtile" data-view="iso" data-accent="amber"><span class="dot"></span>Isométrica</button>
+      <button class="vtile" data-view="top" data-accent="amber"><span class="dot"></span>Superior</button>
+      <button class="vtile" data-view="front" data-accent="amber"><span class="dot"></span>Frontal</button>
+      <button class="vtile" data-view="side" data-accent="amber"><span class="dot"></span>Lateral</button>
+    </div>
+  </div>
+  <div class="module modgroup">
+    <div class="module-head">Estaciones</div>
+    <div class="tiles">
+      <button class="vtile" data-view="kuka" data-accent="amber"><span class="dot"></span>KUKA</button>
+      <button class="vtile" data-view="ur5e" data-accent="blue"><span class="dot"></span>UR5e</button>
+      <button class="vtile" data-view="amr" data-accent="mint"><span class="dot"></span>AMR</button>
+      <button class="vtile" data-view="storage" data-accent="mint"><span class="dot"></span>Almacén</button>
+    </div>
+  </div>
+  <div class="module modgroup single">
+    <div class="module-head">Recorrido</div>
+    <div class="tiles">
+      <button class="vtile" data-view="flow" data-accent="mint"><span class="dot"></span>Flujo completo</button>
+    </div>
+  </div>
+</div>
+
+<div id="rightdock">
+  <div class="module modgroup">
+    <div class="module-head">Visualización</div>
+    <div class="rows">
+      <button class="togglebtn on" id="toggleLabels"><span class="lbl">Etiquetas</span><div class="sw"><i></i></div></button>
+      <button class="togglebtn on" id="toggleFlow"><span class="lbl">Flechas de flujo</span><div class="sw"><i></i></div></button>
+      <button class="togglebtn" id="toggleInfo"><span class="lbl">Especificaciones</span><div class="sw"><i></i></div></button>
+    </div>
+  </div>
+</div>
+
+<div id="infopanel" class="module">
+  <div class="ihead">
+    <div class="module-head" style="padding:0;color:var(--mint);">Referencia técnica</div>
+    <h2>Parámetros y supuestos del modelo</h2>
+  </div>
+  <div class="isection">
+    <h3>Producto</h3>
+    <div class="specrow"><span class="k">Automotive housing (L×A×H)</span><span class="v">200×150×80 mm</span></div>
+    <div class="specrow"><span class="k">Fijaciones / tornillos</span><span class="v">4 pts / 4 pzs</span></div>
+  </div>
+  <div class="isection">
+    <h3>Banda transportadora</h3>
+    <div class="specrow"><span class="k">Longitud total</span><span class="v">4500 mm</span></div>
+    <div class="specrow"><span class="k">Ancho de estructura</span><span class="v">400 mm</span></div>
+    <div class="specrow"><span class="k">Ancho útil</span><span class="v">300 mm</span></div>
+  </div>
+  <div class="isection">
+    <h3>Estaciones robóticas</h3>
+    <div class="specrow"><span class="k">Mesa KUKA / UR5e</span><span class="v">1000×1000 mm</span></div>
+    <div class="specrow"><span class="k">Alcance UR5e (ref.)</span><span class="v">850 mm</span></div>
+    <div class="specrow"><span class="k">Modelo exacto KUKA<span class="flag param">PARAMÉTRICO</span></span><span class="v">genérico 6 ejes</span></div>
+  </div>
+  <div class="isection">
+    <h3>Carrito AMR</h3>
+    <div class="specrow"><span class="k">Niveles de carga</span><span class="v">3 pisos</span></div>
+    <div class="specrow"><span class="k">Chasis<span class="flag param">PARAMÉTRICO</span></span><span class="v">~600×400×220 mm</span></div>
+    <div class="specrow"><span class="k">Cómputo edge</span><span class="v">Jetson Orin Nano Super</span></div>
+    <div class="specrow"><span class="k">Control bajo nivel</span><span class="v">ESP32</span></div>
+  </div>
+  <div class="note">Las medidas <b style="color:var(--magenta)">PARAMÉTRICAS</b> son aproximaciones visuales y deben sustituirse por mediciones reales antes de fabricar. La animación de proceso es una simulación conceptual del secuenciamiento, no una trayectoria de robot calculada por cinemática inversa real.</div>
+</div>
+
+<div id="playdock" class="module">
+  <div class="pd-row">
+    <button id="playBtn" title="Iniciar / pausar">
+      <svg id="playIcon" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+    </button>
+    <button id="resetBtn" title="Reiniciar simulación">
+      <svg viewBox="0 0 24 24"><path d="M12 5V1L7 6l5 5V7c3.31 0 6 2.69 6 6s-2.69 6-6 6-6-2.69-6-6H4c0 4.42 3.58 8 8 8s8-3.58 8-8-3.58-8-8-8z"/></svg>
+    </button>
+    <div class="speedgroup">
+      <button class="speedbtn" data-speed="0.5">0.5×</button>
+      <button class="speedbtn active" data-speed="1">1×</button>
+      <button class="speedbtn" data-speed="2">2×</button>
+      <button class="speedbtn" data-speed="4">4×</button>
+    </div>
+    <div class="pd-timer"><b id="pdTime">00:00</b> / 00:42</div>
+    <div class="pd-stagewrap">
+      <div class="pd-track"><div class="pd-fill" id="pdFill"></div></div>
+      <div class="pd-stages" id="pdStages"></div>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+(function(){
+  "use strict";
+
+  // ============================================================
+  //  SETUP
+  // ============================================================
+  const viewport = document.getElementById('viewport');
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x080a0d);
+  scene.fog = new THREE.Fog(0x080a0d, 13, 27);
+
+  const camera = new THREE.PerspectiveCamera(42, viewport.clientWidth/viewport.clientHeight, 0.05, 100);
+
+  const renderer = new THREE.WebGLRenderer({antialias:true});
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio,2));
+  renderer.setSize(viewport.clientWidth, viewport.clientHeight);
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  viewport.appendChild(renderer.domElement);
+
+  scene.add(new THREE.AmbientLight(0x8ea3b8, 0.55));
+  const key = new THREE.DirectionalLight(0xfff2e0, 1.05);
+  key.position.set(6, 9, 5); key.castShadow = true;
+  key.shadow.mapSize.set(2048,2048);
+  key.shadow.camera.left=-8; key.shadow.camera.right=8; key.shadow.camera.top=8; key.shadow.camera.bottom=-8;
+  key.shadow.camera.near=1; key.shadow.camera.far=30; key.shadow.bias=-0.0015;
+  scene.add(key);
+  const rim = new THREE.DirectionalLight(0x4bb8ff, 0.35); rim.position.set(-6,4,-6); scene.add(rim);
+  const fill = new THREE.PointLight(0xff9d3d, 0.25, 12); fill.position.set(0,3,0); scene.add(fill);
+
+  // ============================================================
+  //  MATERIALS
+  // ============================================================
+  const MAT = {
+    steel: new THREE.MeshStandardMaterial({color:0x707a86, metalness:0.75, roughness:0.35}),
+    steelDark: new THREE.MeshStandardMaterial({color:0x454e58, metalness:0.7, roughness:0.4}),
+    alu: new THREE.MeshStandardMaterial({color:0x9aa4ae, metalness:0.6, roughness:0.3}),
+    belt: new THREE.MeshStandardMaterial({color:0x14171a, metalness:0.2, roughness:0.85}),
+    kuka: new THREE.MeshStandardMaterial({color:0xff7a12, metalness:0.3, roughness:0.4}),
+    kukaJoint: new THREE.MeshStandardMaterial({color:0x161616, metalness:0.45, roughness:0.35}),
+    kukaBase: new THREE.MeshStandardMaterial({color:0x141414, metalness:0.5, roughness:0.4}),
+    kukaSilver: new THREE.MeshStandardMaterial({color:0xc9cdd1, metalness:0.85, roughness:0.25}),
+    ur: new THREE.MeshStandardMaterial({color:0xc7ccd1, metalness:0.55, roughness:0.3}),
+    urJoint: new THREE.MeshStandardMaterial({color:0x9fd6e8, metalness:0.25, roughness:0.35}),
+    urDark: new THREE.MeshStandardMaterial({color:0x24272b, metalness:0.4, roughness:0.5}),
+    urGripperBody: new THREE.MeshStandardMaterial({color:0x1c1e21, metalness:0.4, roughness:0.4}),
+    urGripperFinger: new THREE.MeshStandardMaterial({color:0xd8dce0, metalness:0.4, roughness:0.35}),
+    housingBase: new THREE.MeshStandardMaterial({color:0x2b3036, metalness:0.3, roughness:0.55}),
+    housingLid: new THREE.MeshStandardMaterial({color:0x3d4550, metalness:0.35, roughness:0.45}),
+    screw: new THREE.MeshStandardMaterial({color:0xc7cdd3, metalness:0.9, roughness:0.25}),
+    tray: new THREE.MeshStandardMaterial({color:0x1b2027, metalness:0.2, roughness:0.7}),
+    trayTrim: new THREE.MeshStandardMaterial({color:0x3fe0a5, metalness:0.3, roughness:0.4, emissive:0x0e3a2a, emissiveIntensity:0.4}),
+    amrBody: new THREE.MeshStandardMaterial({color:0x1d2128, metalness:0.45, roughness:0.45}),
+    amrTrim: new THREE.MeshStandardMaterial({color:0x3fe0a5, metalness:0.3, roughness:0.35, emissive:0x0e3a2a, emissiveIntensity:0.5}),
+    wheel: new THREE.MeshStandardMaterial({color:0x111417, metalness:0.2, roughness:0.8}),
+    camBody: new THREE.MeshStandardMaterial({color:0x1a1d21, metalness:0.5, roughness:0.35}),
+    camLens: new THREE.MeshStandardMaterial({color:0x0a0d10, metalness:0.9, roughness:0.1, emissive:0x4bb8ff, emissiveIntensity:0.5}),
+    glassPanel: new THREE.MeshPhysicalMaterial({color:0x8fd6ff, metalness:0, roughness:0.05, transmission:0.9, transparent:true, opacity:0.28}),
+    human: new THREE.MeshStandardMaterial({color:0x8a97a5, transparent:true, opacity:0.55, roughness:0.6}),
+    pcbGreen: new THREE.MeshStandardMaterial({color:0x1f7a4a, metalness:0.2, roughness:0.6}),
+    pcbBlue: new THREE.MeshStandardMaterial({color:0x1f5f9c, metalness:0.2, roughness:0.6}),
+    arrow: new THREE.MeshBasicMaterial({color:0x3fe0a5, transparent:true, opacity:0.85}),
+    scan: new THREE.MeshBasicMaterial({color:0x4bb8ff, transparent:true, opacity:0.35, side:THREE.DoubleSide}),
+    storageRack: new THREE.MeshStandardMaterial({color:0x2c333c, metalness:0.5, roughness:0.4}),
+  };
+
+  function box(w,h,d,mat){ return new THREE.Mesh(new THREE.BoxGeometry(w,h,d), mat); }
+  function cyl(r1,r2,h,mat,seg=20){ return new THREE.Mesh(new THREE.CylinderGeometry(r1,r2,h,seg), mat); }
+  function sph(r,mat,seg=16){ return new THREE.Mesh(new THREE.SphereGeometry(r,seg,seg), mat); }
+  function shadowOn(o){ o.traverse(c=>{ if(c.isMesh){ c.castShadow=true; c.receiveShadow=true; } }); return o; }
+  function lerp(a,b,u){ return a+(b-a)*u; }
+  function clamp01(x){ return Math.max(0,Math.min(1,x)); }
+  function easeInOut(t){ t=clamp01(t); return t<0.5 ? 2*t*t : 1-Math.pow(-2*t+2,2)/2; }
+
+  const world = new THREE.Group();
+  scene.add(world);
+
+  // ============================================================
+  //  LAYOUT CONSTANTS  (meters; 1 unit = 1000 mm)
+  // ============================================================
+  const CONV_LEN = 4.5, CONV_W = 0.4, CONV_USEFUL = 0.3;
+  const CONV_TOP_Y = 0.9, TABLE_TOP_Y = 1.0, TABLE_SIZE = 1.0;
+  const KUKA_X = -1.15, KUKA_Z = -0.80;
+  const VISION_X = 0.05;
+  const UR_X = 1.15, UR_Z = 0.80;
+  const TRAY_ENTRY_X = -1.95;
+  const CONV_END_X = 2.15;
+  const AMR_X = 2.95, AMR_Z = 0.0;
+  const STORAGE_X = 4.55, STORAGE_Z = -1.35;
+
+  const labelDefs = [];
+  const flowArrows = [];
+
+  // ============================================================
+  //  FLOOR
+  // ============================================================
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(24,24), new THREE.MeshStandardMaterial({color:0x0d1114, metalness:0.1, roughness:0.95}));
+  floor.rotation.x = -Math.PI/2; floor.receiveShadow = true; world.add(floor);
+  const grid = new THREE.GridHelper(24, 48, 0x2a323b, 0x1a2027); grid.position.y=0.001; world.add(grid);
+  (function(){
+    const pts=[[-2.6,-1.9],[3.6,-1.9],[3.6,1.9],[-2.6,1.9],[-2.6,-1.9]];
+    const geo=new THREE.BufferGeometry().setFromPoints(pts.map(p=>new THREE.Vector3(p[0],0.005,p[1])));
+    world.add(new THREE.Line(geo, new THREE.LineBasicMaterial({color:0xff9d3d, transparent:true, opacity:0.5})));
+  })();
+  (function(){
+    const pts=[[3.7,-2.1],[5.4,-2.1],[5.4,-0.6],[3.7,-0.6],[3.7,-2.1]];
+    const geo=new THREE.BufferGeometry().setFromPoints(pts.map(p=>new THREE.Vector3(p[0],0.005,p[1])));
+    world.add(new THREE.Line(geo, new THREE.LineBasicMaterial({color:0x3fe0a5, transparent:true, opacity:0.55})));
+  })();
+
+  // ============================================================
+  //  CONVEYOR
+  // ============================================================
+  (function buildConveyor(){
+    const g = new THREE.Group();
+    const legH = 0.65, frameH = CONV_TOP_Y - legH;
+    [[-CONV_LEN/2+0.15,-CONV_W/2+0.05],[-CONV_LEN/2+0.15,CONV_W/2-0.05],
+     [CONV_LEN/2-0.15,-CONV_W/2+0.05],[CONV_LEN/2-0.15,CONV_W/2-0.05],
+     [0,-CONV_W/2+0.05],[0,CONV_W/2-0.05]].forEach(([x,z])=>{
+      const leg = box(0.06, legH, 0.06, MAT.steelDark); leg.position.set(x, legH/2, z); shadowOn(leg); g.add(leg);
+    });
+    const frame = box(CONV_LEN, frameH*0.6, CONV_W, MAT.steel);
+    frame.position.set(0, legH+frameH*0.3, 0); shadowOn(frame); g.add(frame);
+    const belt = box(CONV_LEN-0.1, 0.03, CONV_USEFUL, MAT.belt);
+    belt.position.set(0, CONV_TOP_Y, 0); shadowOn(belt); g.add(belt);
+    [-CONV_LEN/2+0.05, CONV_LEN/2-0.05].forEach(x=>{
+      const roller = cyl(0.05,0.05,CONV_USEFUL, MAT.alu); roller.rotation.z=Math.PI/2;
+      roller.position.set(x, CONV_TOP_Y-0.01, 0); shadowOn(roller); g.add(roller);
+    });
+    const motor = cyl(0.06,0.06,0.16, MAT.steelDark); motor.rotation.x=Math.PI/2;
+    motor.position.set(CONV_LEN/2+0.05, legH+0.08, 0.18); shadowOn(motor); g.add(motor);
+    const motorMount = box(0.1,0.14,0.06, MAT.steelDark); motorMount.position.set(CONV_LEN/2, legH+0.08, 0.18);
+    shadowOn(motorMount); g.add(motorMount);
+    [-CONV_USEFUL/2-0.02, CONV_USEFUL/2+0.02].forEach(z=>{
+      const rail = box(CONV_LEN-0.1, 0.05, 0.015, MAT.alu); rail.position.set(0, CONV_TOP_Y+0.03, z); shadowOn(rail); g.add(rail);
+    });
+    world.add(g);
+    labelDefs.push({pos:[0,CONV_TOP_Y+0.35,-CONV_USEFUL/2-0.25], text:"CONVEYOR", sub:"Banda transportadora · 4500×400 mm", color:"amber"});
+  })();
+
+  // ============================================================
+  //  ROBOT TABLE
+  // ============================================================
+  function buildTable(x,z,accentMat){
+    const g = new THREE.Group();
+    const top = box(TABLE_SIZE, 0.05, TABLE_SIZE, MAT.alu); top.position.set(0, TABLE_TOP_Y-0.025, 0); shadowOn(top); g.add(top);
+    const trim = box(TABLE_SIZE+0.01, 0.012, TABLE_SIZE+0.01, accentMat); trim.position.set(0, TABLE_TOP_Y+0.001, 0); g.add(trim);
+    const legOff = TABLE_SIZE/2-0.06;
+    [[-legOff,-legOff],[legOff,-legOff],[-legOff,legOff],[legOff,legOff]].forEach(([lx,lz])=>{
+      const leg = cyl(0.035,0.035,TABLE_TOP_Y-0.05, MAT.steelDark); leg.position.set(lx,(TABLE_TOP_Y-0.05)/2,lz); shadowOn(leg); g.add(leg);
+    });
+    const brace1 = box(TABLE_SIZE-0.14,0.03,0.03, MAT.steelDark); brace1.position.set(0,0.28,-legOff); shadowOn(brace1); g.add(brace1);
+    const brace2 = brace1.clone(); brace2.position.z=legOff; g.add(brace2);
+    g.position.set(x,0,z); world.add(g); return g;
+  }
+  buildTable(KUKA_X, KUKA_Z, new THREE.MeshStandardMaterial({color:0xff9d3d, emissive:0x3d2200, emissiveIntensity:0.4, metalness:0.4, roughness:0.4}));
+  buildTable(UR_X, UR_Z, new THREE.MeshStandardMaterial({color:0x4bb8ff, emissive:0x002a3d, emissiveIntensity:0.4, metalness:0.4, roughness:0.4}));
+
+  // ============================================================
+  //  KUKA (rig references exposed for animation)
+  // ============================================================
+  const KUKA = {};
+  (function buildKuka(){
+    const g = new THREE.Group();
+    const foot = box(0.15,0.02,0.15, MAT.kukaBase); foot.position.y=0.01; shadowOn(foot); g.add(foot);
+    const base = cyl(0.085,0.10,0.13, MAT.kukaBase); base.position.y=0.02+0.065; shadowOn(base); g.add(base);
+    const baseCap = cyl(0.088,0.088,0.012, MAT.kukaJoint); baseCap.position.y=0.02+0.13; shadowOn(baseCap); g.add(baseCap);
+
+    const axis1 = new THREE.Group(); axis1.position.y=0.15; g.add(axis1);
+    const turret = cyl(0.082,0.078,0.16, MAT.kuka); turret.position.y=0.08; shadowOn(turret); axis1.add(turret);
+
+    const axis2 = new THREE.Group(); axis2.position.y=0.16; axis1.add(axis2);
+    const shoulderJoint = cyl(0.095,0.095,0.135, MAT.kukaJoint); shoulderJoint.rotation.x=Math.PI/2; shoulderJoint.position.y=0.02; shadowOn(shoulderJoint); axis2.add(shoulderJoint);
+    const lowerArm = cyl(0.075,0.062,0.40, MAT.kuka); lowerArm.position.y=0.24; shadowOn(lowerArm); axis2.add(lowerArm);
+    const elbowJoint = cyl(0.082,0.082,0.145, MAT.kukaJoint); elbowJoint.rotation.x=Math.PI/2; elbowJoint.position.y=0.445; shadowOn(elbowJoint); axis2.add(elbowJoint);
+    const ioBlock = box(0.035,0.03,0.045, MAT.kukaBase); ioBlock.position.set(0.055,0.34,0.02); shadowOn(ioBlock); axis2.add(ioBlock);
+
+    const axis3 = new THREE.Group(); axis3.position.y=0.445; axis2.add(axis3);
+    const upperArm = cyl(0.058,0.05,0.36, MAT.kuka); upperArm.position.y=0.18; shadowOn(upperArm); axis3.add(upperArm);
+    const wristJoint = cyl(0.062,0.062,0.11, MAT.kukaJoint); wristJoint.rotation.x=Math.PI/2; wristJoint.position.y=0.36; shadowOn(wristJoint); axis3.add(wristJoint);
+
+    const axis4 = new THREE.Group(); axis4.position.y=0.36; axis3.add(axis4);
+    const foreArm = cyl(0.045,0.04,0.20, MAT.kukaBase); foreArm.position.y=0.10; shadowOn(foreArm); axis4.add(foreArm);
+    const wrist5 = cyl(0.05,0.05,0.075, MAT.kukaJoint); wrist5.rotation.x=Math.PI/2; wrist5.position.y=0.20; shadowOn(wrist5); axis4.add(wrist5);
+
+    const wristEnd = new THREE.Group(); wristEnd.position.y=0.20; axis4.add(wristEnd);
+    const flange = cyl(0.04,0.04,0.045, MAT.kukaSilver); flange.rotation.x=Math.PI/2; flange.position.y=0.03; shadowOn(flange); wristEnd.add(flange);
+    for(let i=0;i<6;i++){ const ang=i/6*Math.PI*2; const boltM=cyl(0.004,0.004,0.005, MAT.kukaBase); boltM.rotation.x=Math.PI/2; boltM.position.set(Math.cos(ang)*0.03,0.03,Math.sin(ang)*0.03); wristEnd.add(boltM); }
+    const gripMount = cyl(0.028,0.032,0.03, MAT.kukaBase); gripMount.position.y=0.065; shadowOn(gripMount); wristEnd.add(gripMount);
+    const gripBody = box(0.095,0.05,0.055, MAT.kukaJoint); gripBody.position.y=0.10; shadowOn(gripBody); wristEnd.add(gripBody);
+    [-0.038,0.038].forEach(fx=>{ const finger=box(0.018,0.10,0.03, MAT.kukaSilver); finger.position.set(fx,0.17,0); shadowOn(finger); wristEnd.add(finger); });
+
+    g.position.set(KUKA_X, TABLE_TOP_Y, KUKA_Z);
+    g.rotation.y = Math.PI/2;
+    world.add(g);
+
+    KUKA.axis1=axis1; KUKA.axis2=axis2; KUKA.axis3=axis3; KUKA.axis4=axis4; KUKA.wristEnd=wristEnd;
+    labelDefs.push({pos:[KUKA_X, TABLE_TOP_Y+1.05, KUKA_Z], text:"KUKA", sub:"Robot 6 ejes · genérico (PARAMÉTRICO)", color:"amber"});
+  })();
+
+  // ============================================================
+  //  UR5e (rig references exposed for animation)
+  // ============================================================
+  const UR = {};
+  (function buildUR(){
+    const g = new THREE.Group();
+    const foot = cyl(0.062,0.066,0.02, MAT.urDark); foot.position.y=0.01; shadowOn(foot); g.add(foot);
+    const baseBody = cyl(0.052,0.058,0.05, MAT.ur); baseBody.position.y=0.02+0.025; shadowOn(baseBody); g.add(baseBody);
+    const baseCap = cyl(0.052,0.052,0.014, MAT.urJoint); baseCap.position.y=0.02+0.05+0.007; shadowOn(baseCap); g.add(baseCap);
+
+    const j1 = new THREE.Group(); j1.position.y=0.077; g.add(j1);
+    const shoulderJoint = cyl(0.05,0.05,0.085, MAT.urJoint); shoulderJoint.rotation.x=Math.PI/2; shadowOn(shoulderJoint); j1.add(shoulderJoint);
+
+    const j2 = new THREE.Group(); j2.position.y=0.0; j1.add(j2);
+    const upperArm = cyl(0.042,0.036,0.30, MAT.ur); upperArm.position.y=0.15; shadowOn(upperArm); j2.add(upperArm);
+    const elbowCap = cyl(0.04,0.04,0.07, MAT.urJoint); elbowCap.rotation.x=Math.PI/2; elbowCap.position.y=0.30; shadowOn(elbowCap); j2.add(elbowCap);
+
+    const j3 = new THREE.Group(); j3.position.y=0.30; j2.add(j3);
+    const foreArm = cyl(0.032,0.028,0.26, MAT.ur); foreArm.position.y=0.13; shadowOn(foreArm); j3.add(foreArm);
+    const wrist1Cap = cyl(0.03,0.03,0.055, MAT.urJoint); wrist1Cap.rotation.x=Math.PI/2; wrist1Cap.position.y=0.26; shadowOn(wrist1Cap); j3.add(wrist1Cap);
+
+    const j4 = new THREE.Group(); j4.position.y=0.26; j3.add(j4);
+    const wristSeg = cyl(0.026,0.026,0.10, MAT.ur); wristSeg.rotation.x=Math.PI/2; wristSeg.position.y=0.05; shadowOn(wristSeg); j4.add(wristSeg);
+    const wrist2Cap = cyl(0.026,0.026,0.05, MAT.urJoint); wrist2Cap.position.y=0.10; shadowOn(wrist2Cap); j4.add(wrist2Cap);
+
+    const j5 = new THREE.Group(); j5.position.y=0.10; j4.add(j5);
+    const wrist3 = cyl(0.022,0.022,0.05, MAT.ur); wrist3.position.y=0.03; shadowOn(wrist3); j5.add(wrist3);
+    const toolFlange = cyl(0.024,0.024,0.012, MAT.urDark); toolFlange.position.y=0.06; shadowOn(toolFlange); j5.add(toolFlange);
+
+    const tool = new THREE.Group(); tool.position.y=0.066; j5.add(tool);
+    const toolMount = box(0.05,0.03,0.05, MAT.urGripperBody); toolMount.position.y=0.015; shadowOn(toolMount); tool.add(toolMount);
+    const toolBody = new THREE.Group(); toolBody.position.y=0.03; tool.add(toolBody);
+    const toolBodyMesh = cyl(0.024,0.028,0.08, MAT.urGripperBody); toolBodyMesh.position.y=0.04; shadowOn(toolBodyMesh); toolBody.add(toolBodyMesh);
+    const bitHolder = cyl(0.013,0.013,0.02, MAT.urGripperFinger); bitHolder.position.y=0.09; shadowOn(bitHolder); toolBody.add(bitHolder);
+    const bit = cyl(0.006,0.006,0.055, MAT.screw); bit.position.y=0.125; shadowOn(bit); toolBody.add(bit);
+
+    g.position.set(UR_X, TABLE_TOP_Y, UR_Z);
+    g.rotation.y = -Math.PI/2;
+    world.add(g);
+
+    UR.j1=j1; UR.j2=j2; UR.j3=j3; UR.j4=j4; UR.j5=j5; UR.toolBody=toolBody; UR.bit=bit;
+    labelDefs.push({pos:[UR_X, TABLE_TOP_Y+0.62, UR_Z], text:"UR5e", sub:"Universal Robots · alcance ref. 850 mm", color:"blue"});
+    labelDefs.push({pos:[UR_X-0.2, TABLE_TOP_Y+0.36, UR_Z-0.15], text:"Screwdriving Tool", sub:"Herramienta de atornillado", color:"blue"});
+  })();
+
+  // ============================================================
+  //  VISION STATION (+ scan effect ref)
+  // ============================================================
+  const VISION = {};
+  (function buildVision(){
+    const g = new THREE.Group();
+    const postL = box(0.04,0.5,0.04, MAT.steelDark); postL.position.set(0,0.25,-CONV_USEFUL/2-0.05);
+    const postR = postL.clone(); postR.position.z = CONV_USEFUL/2+0.05;
+    shadowOn(postL); shadowOn(postR); g.add(postL,postR);
+    const gantry = box(0.04,0.04, CONV_USEFUL+0.14, MAT.steelDark); gantry.position.set(0,0.5,0); shadowOn(gantry); g.add(gantry);
+    const camBody = box(0.09,0.07,0.09, MAT.camBody); camBody.position.set(0,0.44,0); shadowOn(camBody); g.add(camBody);
+    const lens = cyl(0.025,0.03,0.05, MAT.camLens); lens.rotation.x=Math.PI/2; lens.position.set(0,0.40,0); shadowOn(lens); g.add(lens);
+    const mount = box(0.02,0.06,0.02, MAT.steel); mount.position.set(0,0.48,0); g.add(mount);
+
+    const scanBeam = new THREE.Mesh(new THREE.ConeGeometry(0.11,0.34,16,1,true), MAT.scan);
+    scanBeam.position.set(0,0.24,0); scanBeam.visible=false; g.add(scanBeam);
+
+    g.position.set(VISION_X, CONV_TOP_Y, 0);
+    world.add(g);
+    VISION.scanBeam = scanBeam;
+    VISION.lens = lens;
+    labelDefs.push({pos:[VISION_X, CONV_TOP_Y+0.62, 0], text:"Vision Station", sub:"Cámara industrial · inspección de tapa", color:"mint"});
+  })();
+
+  // ============================================================
+  //  PRODUCT PARTS  (base / lid / screws — independently animatable)
+  // ============================================================
+  const HL=0.2, HW=0.15, HH=0.08;
+  function buildHousingBase(){
+    const g = new THREE.Group();
+    const base = box(HL, HH*0.55, HW, MAT.housingBase); base.position.y=HH*0.55/2; shadowOn(base); g.add(base);
+    const screws = new THREE.Group();
+    const off=[[HL/2-0.018,HW/2-0.018],[-(HL/2-0.018),HW/2-0.018],[HL/2-0.018,-(HW/2-0.018)],[-(HL/2-0.018),-(HW/2-0.018)]];
+    off.forEach(([ox,oz])=>{
+      const boss=cyl(0.012,0.012,0.02, MAT.housingBase); boss.position.set(ox,HH*0.55+0.01,oz); shadowOn(boss); screws.add(boss);
+      const screw=cyl(0.006,0.006,0.014, MAT.screw); screw.position.set(ox,HH*0.55+0.02,oz); shadowOn(screw); screws.add(screw);
+    });
+    screws.visible = false;
+    g.add(screws);
+    return {group:g, screws};
+  }
+  function buildLid(){
+    const g = new THREE.Group();
+    const lid = box(HL*0.94, HH*0.42, HW*0.94, MAT.housingLid); lid.position.y=HH*0.42/2-0.002; shadowOn(lid); g.add(lid);
+    const rib = box(HL*0.7,0.006,0.01, MAT.housingBase); rib.position.y=HH*0.42-0.006; g.add(rib);
+    return g;
+  }
+  function buildTrayShell(){
+    const g = new THREE.Group();
+    const TW=0.5, TD=0.39, TH=0.05;
+    const base = box(TW,TH*0.4,TD, MAT.tray); base.position.y=TH*0.4/2; shadowOn(base); g.add(base);
+    const rim = box(TW,0.012,TD, MAT.trayTrim); rim.position.y=TH*0.4+0.006; g.add(rim);
+    const divX = box(0.015,0.03,TD-0.02, MAT.steelDark); divX.position.set(0,TH*0.4+0.015,0); g.add(divX);
+    const divZ = box(TW-0.02,0.03,0.015, MAT.steelDark); divZ.position.set(0,TH*0.4+0.015,0); g.add(divZ);
+    return {group:g, size:{w:TW,d:TD,h:TH}};
+  }
+  const SLOT_OFFSETS = [[-0.125,-0.0975],[0.125,-0.0975],[-0.125,0.0975],[0.125,0.0975]];
+
+  // ============================================================
+  //  ACTIVE CYCLE PRODUCT (the tray riding the conveyor)
+  // ============================================================
+  const ACTIVE = { tray:null, bases:[], lids:[] };
+  (function buildActiveCycleObjects(){
+    const t = buildTrayShell();
+    world.add(t.group);
+    ACTIVE.tray = t.group;
+    ACTIVE.traySize = t.size;
+    for(let i=0;i<4;i++){
+      const b = buildHousingBase();
+      world.add(b.group);
+      ACTIVE.bases.push(b);
+      const lid = buildLid();
+      world.add(lid);
+      ACTIVE.lids.push(lid);
+    }
+  })();
+  const LID_STOCK_POS = new THREE.Vector3(KUKA_X-0.34, TABLE_TOP_Y+0.045, KUKA_Z-0.36);
+  const STOCK_OFFSETS = [[-0.05,-0.05],[0.05,-0.05],[-0.05,0.05],[0.05,0.05]];
+  (function buildLidStockProp(){
+    const g = new THREE.Group();
+    const pad = box(0.16,0.012,0.16, MAT.steelDark); pad.position.y=0.006; shadowOn(pad); g.add(pad);
+    g.position.copy(LID_STOCK_POS); g.position.y=TABLE_TOP_Y+0.006;
+    world.add(g);
+    labelDefs.push({pos:[LID_STOCK_POS.x, TABLE_TOP_Y+0.28, LID_STOCK_POS.z], text:"Lid Supply", sub:"Suministro de tapas", color:"amber"});
+  })();
+
+  labelDefs.push({pos:[TRAY_ENTRY_X-0.35, CONV_TOP_Y+0.15, 0.35], text:"ENTRADA", sub:"Llegada de base del producto", color:"amber"});
+  labelDefs.push({pos:[(CONV_END_X), CONV_TOP_Y+0.30, 0], text:"Automotive Housing", sub:"200×150×80 mm", color:"mint"});
+
+  // ============================================================
+  //  AMR — Autonomous Mobile Robot (3 pisos, rig exposed)
+  // ============================================================
+  const AMR = {};
+  (function buildAMRRig(){
+    const g = new THREE.Group();
+    const CW=0.6, CH=0.22, CD=0.42;
+    const chassis = box(CW,CH,CD, MAT.amrBody); chassis.position.y=0.09+CH/2; shadowOn(chassis); g.add(chassis);
+    const trim = box(CW+0.005,0.02,CD+0.005, MAT.amrTrim); trim.position.y=0.09+CH; g.add(trim);
+
+    const wheels=[];
+    [[-CW/2+0.07,-CD/2-0.01],[CW/2-0.07,-CD/2-0.01],[-CW/2+0.07,CD/2+0.01],[CW/2-0.07,CD/2+0.01]].forEach(([wx,wz])=>{
+      const wheel = cyl(0.09,0.09,0.05, MAT.wheel); wheel.rotation.z=Math.PI/2; wheel.position.set(wx,0.09,wz);
+      shadowOn(wheel); g.add(wheel); wheels.push(wheel);
+    });
+
+    const panel = box(0.22,CH*0.7,0.02, MAT.glassPanel); panel.position.set(CW/2-0.005,0.09+CH/2,0); g.add(panel);
+    const jetson = box(0.1,0.03,0.14, MAT.pcbGreen); jetson.rotation.y=Math.PI/2; jetson.position.set(CW/2-0.06,0.09+CH*0.65,0.06); g.add(jetson);
+    const esp32 = box(0.045,0.015,0.06, MAT.pcbBlue); esp32.rotation.y=Math.PI/2; esp32.position.set(CW/2-0.06,0.09+CH*0.35,-0.08); g.add(esp32);
+    const battery = box(0.14,0.06,0.2, MAT.steelDark); battery.position.set(CW/2-0.09,0.09+0.05,0); shadowOn(battery); g.add(battery);
+    labelDefs.push({pos:[AMR_X+0.32, 0.09+CH*0.75, 0.10], text:"Jetson Orin Nano Super", sub:"Cómputo Edge AI", color:"mint"});
+    labelDefs.push({pos:[AMR_X+0.32, 0.09+CH*0.35, -0.12], text:"ESP32", sub:"Control de bajo nivel", color:"mint"});
+
+    const camF = box(0.03,0.03,0.03, MAT.camBody); camF.position.set(0,0.09+CH*0.6,-CD/2-0.01); g.add(camF);
+    [[-CW/2+0.03,-CD/2-0.01],[CW/2-0.03,-CD/2-0.01]].forEach(([sx,sz])=>{
+      const sensor=cyl(0.015,0.015,0.02, MAT.camLens); sensor.rotation.x=Math.PI/2; sensor.position.set(sx,0.09+0.02,sz); g.add(sensor);
+    });
+
+    const SHELF_W=0.54, SHELF_D=0.40;
+    const chassisTopY = 0.09+CH;
+    const shelfYs = [chassisTopY+0.10, chassisTopY+0.37, chassisTopY+0.64];
+    const postOff = {x:SHELF_W/2-0.02, z:SHELF_D/2-0.02};
+    const postH = shelfYs[2]+0.03-chassisTopY;
+    [[-postOff.x,-postOff.z],[postOff.x,-postOff.z],[-postOff.x,postOff.z],[postOff.x,postOff.z]].forEach(([px,pz])=>{
+      const post=cyl(0.014,0.014,postH, MAT.steel); post.position.set(px, chassisTopY+postH/2, pz); shadowOn(post); g.add(post);
+    });
+    shelfYs.forEach(sy=>{
+      const shelf=box(SHELF_W,0.018,SHELF_D, MAT.alu); shelf.position.set(0,sy,0); shadowOn(shelf); g.add(shelf);
+      const shelfTrim=box(SHELF_W+0.01,0.005,SHELF_D+0.01, MAT.amrTrim); shelfTrim.position.set(0,sy+0.011,0); g.add(shelfTrim);
+    });
+    labelDefs.push({pos:[-postOff.x-0.14, shelfYs[0]+0.02, 0], text:"Piso 1", sub:"", color:"mint"});
+    labelDefs.push({pos:[-postOff.x-0.14, shelfYs[1]+0.02, 0], text:"Piso 2", sub:"", color:"mint"});
+    labelDefs.push({pos:[-postOff.x-0.14, shelfYs[2]+0.02, 0], text:"Piso 3", sub:"Interfaz con banda", color:"mint"});
+
+    // permanent decorative trays on piso 1 & 2 (capacity indicator) — children of g, always ride along
+    [shelfYs[0], shelfYs[1]].forEach(sy=>{
+      const t = buildTrayShell();
+      t.group.position.set(0, sy+0.018, 0);
+      g.add(t.group);
+    });
+
+    // piso 3 — dynamic cargo (only visible while actively carrying the finished tray)
+    const cargo = new THREE.Group();
+    const cargoTray = buildTrayShell();
+    cargoTray.group.position.set(0, shelfYs[2]+0.018, 0);
+    cargo.add(cargoTray.group);
+    const cargoHousings = [];
+    SLOT_OFFSETS.forEach(([ox,oz])=>{
+      const b = buildHousingBase(); b.screws.visible = true;
+      b.group.position.set(ox, shelfYs[2]+0.018+0.02, oz);
+      cargo.add(b.group);
+      const lid = buildLid(); lid.position.set(ox, shelfYs[2]+0.018+0.02, oz);
+      cargo.add(lid);
+      cargoHousings.push({base:b.group, lid});
+    });
+    cargo.visible = false;
+    g.add(cargo);
+
+    g.position.set(AMR_X,0,AMR_Z);
+    world.add(g);
+
+    AMR.group=g; AMR.wheels=wheels; AMR.cargo=cargo; AMR.shelfTopY=shelfYs[2];
+    labelDefs.push({pos:[0, shelfYs[2]+0.85, 0], text:"Autonomous Mobile Robot", sub:"AMR/AGV · 3 pisos · PARAMÉTRICO", color:"mint", parent:g});
+  })();
+
+  // ============================================================
+  //  STORAGE ZONE (accumulates delivered trays)
+  // ============================================================
+  const STORAGE = { slots:[] };
+  (function buildStorageZone(){
+    const g = new THREE.Group();
+    const platform = box(1.5,0.04,1.3, MAT.storageRack); platform.position.y=0.02; shadowOn(platform); g.add(platform);
+    // rack frame
+    const backWall = box(1.5,0.9,0.04, MAT.storageRack); backWall.position.set(0,0.45,-0.6); shadowOn(backWall); g.add(backWall);
+    for(let lvl=0; lvl<2; lvl++){
+      const shelf = box(1.44,0.02,1.1, MAT.alu); shelf.position.set(0, 0.05+lvl*0.42, -0.05); shadowOn(shelf); g.add(shelf);
+    }
+    g.position.set(STORAGE_X, 0, STORAGE_Z);
+    world.add(g);
+    labelDefs.push({pos:[STORAGE_X, 1.05, STORAGE_Z], text:"Zona de Almacenamiento", sub:"Recepción de producto terminado", color:"mint"});
+
+    // up to 4 slot trays (2 per shelf level), initially hidden, revealed as deliveries complete
+    const slotPositions = [
+      [STORAGE_X-0.32, 0.06, STORAGE_Z-0.05],[STORAGE_X+0.32, 0.06, STORAGE_Z-0.05],
+      [STORAGE_X-0.32, 0.48, STORAGE_Z-0.05],[STORAGE_X+0.32, 0.48, STORAGE_Z-0.05],
+    ];
+    slotPositions.forEach(pos=>{
+      const grp = new THREE.Group();
+      const t = buildTrayShell(); t.group.position.set(0,0,0); grp.add(t.group);
+      SLOT_OFFSETS.forEach(([ox,oz])=>{
+        const b = buildHousingBase(); b.screws.visible=true; b.group.position.set(ox,0.018,oz); grp.add(b.group);
+        const lid = buildLid(); lid.position.set(ox,0.018,oz); grp.add(lid);
+      });
+      grp.position.set(pos[0],pos[1],pos[2]);
+      grp.visible = false;
+      world.add(grp);
+      STORAGE.slots.push(grp);
+    });
+  })();
+
+  // ============================================================
+  //  Human reference figure (1.75 m)
+  // ============================================================
+  (function buildHuman(){
+    const g = new THREE.Group();
+    const legs=cyl(0.09,0.09,0.85, MAT.human); legs.position.y=0.425; g.add(legs);
+    const torso=cyl(0.12,0.1,0.55, MAT.human); torso.position.y=1.0; g.add(torso);
+    const head=sph(0.11, MAT.human); head.position.y=1.62; g.add(head);
+    g.position.set(KUKA_X+0.3, 0, KUKA_Z+1.1);
+    world.add(g);
+    labelDefs.push({pos:[KUKA_X+0.3, 1.85, KUKA_Z+1.1], text:"Operador (ref.)", sub:"1.75 m · zona de acceso", color:"amber"});
+  })();
+
+  // ============================================================
+  //  FLOW ARROWS
+  // ============================================================
+  const arrowGroup = new THREE.Group();
+  [-2.3,-1.4,-0.5,0.4,1.3,2.2].forEach(x=>{
+    const a = new THREE.Group();
+    const shaft=box(0.16,0.012,0.012, MAT.arrow); shaft.position.x=-0.03; a.add(shaft);
+    const head=new THREE.Mesh(new THREE.ConeGeometry(0.028,0.06,10), MAT.arrow); head.rotation.z=-Math.PI/2; head.position.x=0.08; a.add(head);
+    a.position.set(x, CONV_TOP_Y+0.16, 0);
+    arrowGroup.add(a);
+  });
+  world.add(arrowGroup);
+  flowArrows.push(arrowGroup);
+  labelDefs.push({pos:[CONV_END_X+0.55, 0.5, 0], text:"SALIDA", sub:"Hacia recolección por AMR", color:"mint"});
+
+  // ============================================================
+  //  LABELS (sprites)
+  // ============================================================
+  const COLORHEX = {amber:"#ff9d3d", blue:"#4bb8ff", mint:"#3fe0a5"};
+  const labelSprites = [];
+  function makeLabel(def){
+    const scale=2, padX=14;
+    const cvs=document.createElement('canvas'); const ctx=cvs.getContext('2d');
+    const titleFont=`600 ${15*scale}px 'JetBrains Mono', monospace`;
+    const subFont=`${11*scale}px 'JetBrains Mono', monospace`;
+    ctx.font=titleFont; const tw=ctx.measureText(def.text).width;
+    ctx.font=subFont; const sw=def.sub?ctx.measureText(def.sub).width:0;
+    const w=Math.max(tw,sw)+padX*2*scale, h=(def.sub?46:30)*scale;
+    cvs.width=w; cvs.height=h; ctx.font=titleFont;
+    const col=COLORHEX[def.color]||"#e7ecf1";
+    ctx.fillStyle="rgba(10,13,16,0.82)"; roundRect(ctx,0,0,w,h,8*scale); ctx.fill();
+    ctx.strokeStyle=col; ctx.lineWidth=1.6*scale; roundRect(ctx,0.8,0.8,w-1.6,h-1.6,8*scale); ctx.stroke();
+    ctx.fillStyle=col; ctx.beginPath(); ctx.arc(padX*scale*0.55, h/2-(def.sub?7*scale:0), 3.2*scale, 0, Math.PI*2); ctx.fill();
+    ctx.fillStyle="#e7ecf1"; ctx.font=titleFont; ctx.textBaseline="middle";
+    ctx.fillText(def.text, padX*scale*1.3, def.sub?h*0.36:h*0.5);
+    if(def.sub){ ctx.fillStyle="#8a97a5"; ctx.font=subFont; ctx.fillText(def.sub, padX*scale*1.3, h*0.72); }
+    function roundRect(ctx,x,y,w,h,r){ ctx.beginPath(); ctx.moveTo(x+r,y); ctx.arcTo(x+w,y,x+w,y+h,r); ctx.arcTo(x+w,y+h,x,y+h,r); ctx.arcTo(x,y+h,x,y,r); ctx.arcTo(x,y,x+w,y,r); ctx.closePath(); }
+    const tex=new THREE.CanvasTexture(cvs); tex.minFilter=THREE.LinearFilter;
+    const spr=new THREE.Sprite(new THREE.SpriteMaterial({map:tex, depthTest:false, transparent:true}));
+    const worldH=0.16*(h/(def.sub?46:30));
+    spr.scale.set(worldH*(w/h), worldH, 1);
+    if(def.parent){ spr.position.set(def.pos[0],def.pos[1],def.pos[2]); spr.renderOrder=999; def.parent.add(spr); }
+    else { spr.position.set(def.pos[0],def.pos[1],def.pos[2]); spr.renderOrder=999; world.add(spr); }
+    labelSprites.push(spr);
+  }
+  labelDefs.forEach(makeLabel);
+
+  // ============================================================
+  //  SIMULATION TIMELINE  (pure function of elapsed time)
+  // ============================================================
+  const T = {
+    trayToKuka:   [0, 3],
+    kukaProc:     [3, 13],
+    trayToVision: [13, 15],
+    visionScan:   [15, 17],
+    trayToUr:     [17, 19],
+    urProc:       [19, 28],
+    trayToEnd:    [28, 30],
+    pickup:       [30, 31],
+    amrToStorage: [31, 35],
+    dropoff:      [35, 36],
+    amrReturn:    [36, 40],
+  };
+  const CYCLE_T = 42;
+
+  const STAGES = [
+    {key:'entrada', label:'Entrada', range:[0, T.trayToKuka[1]]},
+    {key:'kuka',    label:'KUKA',    range:[T.trayToKuka[1], T.kukaProc[1]]},
+    {key:'vision',  label:'Visión',  range:[T.kukaProc[1], T.visionScan[1]]},
+    {key:'ur5e',    label:'UR5e',    range:[T.visionScan[1], T.urProc[1]]},
+    {key:'salida',  label:'Salida',  range:[T.urProc[1], T.pickup[1]]},
+    {key:'amr',     label:'AMR',     range:[T.pickup[1], T.dropoff[1]]},
+    {key:'almacen', label:'Almacén', range:[T.dropoff[1], CYCLE_T]},
+  ];
+
+  const KUKA_REST  = {y:0,     a2:-0.32, a3:0.85, a4:-0.50};
+  const KUKA_PICK  = {y:-1.15, a2:-0.55, a3:1.15, a4:-0.35};
+  const KUKA_SLOT_YAW = [-0.20, 0.20, -0.08, 0.08];
+  function kukaPlacePose(i){ return {y:0.30+KUKA_SLOT_YAW[i], a2:-0.15, a3:0.55, a4:-0.65}; }
+  function blendKuka(p1,p2,u){ return {y:lerp(p1.y,p2.y,u), a2:lerp(p1.a2,p2.a2,u), a3:lerp(p1.a3,p2.a3,u), a4:lerp(p1.a4,p2.a4,u)}; }
+  function applyKukaPose(p){ KUKA.axis1.rotation.y=p.y; KUKA.axis2.rotation.z=p.a2; KUKA.axis3.rotation.z=p.a3; KUKA.axis4.rotation.z=p.a4; }
+
+  const UR_REST = {y:0, a2:-0.48, a3:0.92, a4:-0.55};
+  const UR_SLOT_YAW = [-0.20, 0.20, -0.08, 0.08];
+  function urWorkPose(i){ return {y:UR_SLOT_YAW[i], a2:-0.62, a3:1.05, a4:-0.68}; }
+  function blendUr(p1,p2,u){ return {y:lerp(p1.y,p2.y,u), a2:lerp(p1.a2,p2.a2,u), a3:lerp(p1.a3,p2.a3,u), a4:lerp(p1.a4,p2.a4,u)}; }
+  function applyUrPose(p){ UR.j1.rotation.y=p.y; UR.j2.rotation.z=p.a2; UR.j3.rotation.z=p.a3; UR.j4.rotation.z=p.a4; }
+
+  function within(t,range){ return t>=range[0] && t<range[1]; }
+  function localT(t,range){ return clamp01((t-range[0])/(range[1]-range[0])); }
+
+  function getTrayX(t){
+    if(t < T.trayToKuka[1]) return lerp(TRAY_ENTRY_X, KUKA_X, easeInOut(localT(t,T.trayToKuka)));
+    if(t < T.kukaProc[1]) return KUKA_X;
+    if(t < T.trayToVision[1]) return lerp(KUKA_X, VISION_X, easeInOut(localT(t,T.trayToVision)));
+    if(t < T.visionScan[1]) return VISION_X;
+    if(t < T.trayToUr[1]) return lerp(VISION_X, UR_X, easeInOut(localT(t,T.trayToUr)));
+    if(t < T.urProc[1]) return UR_X;
+    if(t < T.trayToEnd[1]) return lerp(UR_X, CONV_END_X, easeInOut(localT(t,T.trayToEnd)));
+    return CONV_END_X;
+  }
+
+  function applyState(totalT){
+    const cycleCount = Math.floor(totalT / CYCLE_T);
+    const t = totalT - cycleCount*CYCLE_T;
+
+    // ---- TRAY + PRODUCTS ON CONVEYOR ----
+    const trayVisible = t < T.pickup[1];
+    const trayX = getTrayX(t);
+    ACTIVE.tray.visible = trayVisible;
+    ACTIVE.tray.position.set(trayX, CONV_TOP_Y, 0);
+
+    for(let i=0;i<4;i++){
+      const b = ACTIVE.bases[i];
+      b.group.visible = trayVisible;
+      b.group.position.set(trayX+SLOT_OFFSETS[i][0], CONV_TOP_Y+ACTIVE.traySize.h*0.4, SLOT_OFFSETS[i][1]);
+      const screwTime = T.urProc[0] + (i+0.78)/4*(T.urProc[1]-T.urProc[0]);
+      b.screws.visible = t >= screwTime;
+    }
+
+    // ---- KUKA ARM + LID PICK/PLACE ----
+    let kukaPose = KUKA_REST;
+    for(let i=0;i<4;i++){
+      const winStart = T.kukaProc[0] + i*(T.kukaProc[1]-T.kukaProc[0])/4;
+      const winEnd = T.kukaProc[0] + (i+1)*(T.kukaProc[1]-T.kukaProc[0])/4;
+      const lid = ACTIVE.lids[i];
+      const placePose = kukaPlacePose(i);
+      const slotWorld = new THREE.Vector3(KUKA_X+SLOT_OFFSETS[i][0], CONV_TOP_Y+ACTIVE.traySize.h*0.4+0.045, KUKA_Z-KUKA_Z+SLOT_OFFSETS[i][1]);
+      // note: tray sits at KUKA_X during this whole window, world Z of slot = SLOT_OFFSETS[i][1] (tray runs along world Z=0 centerline)
+      slotWorld.set(KUKA_X+SLOT_OFFSETS[i][0], CONV_TOP_Y+ACTIVE.traySize.h*0.4+0.045, SLOT_OFFSETS[i][1]);
+      const stockWorld = new THREE.Vector3(LID_STOCK_POS.x+STOCK_OFFSETS[i][0], TABLE_TOP_Y+0.02, LID_STOCK_POS.z+STOCK_OFFSETS[i][1]);
+
+      if(t < winStart){
+        lid.position.copy(stockWorld);
+        continue;
+      }
+      const l = within(t,[winStart,winEnd]) ? localT(t,[winStart,winEnd]) : 1;
+      if(within(t,[winStart,winEnd])){
+        if(l<0.35){ kukaPose = blendKuka(KUKA_REST, KUKA_PICK, easeInOut(l/0.35)); lid.position.copy(stockWorld); }
+        else if(l<0.45){ kukaPose = KUKA_PICK; lid.position.copy(stockWorld); }
+        else if(l<0.85){
+          kukaPose = blendKuka(KUKA_PICK, placePose, easeInOut((l-0.45)/0.40));
+          const u = easeInOut((l-0.45)/0.40);
+          const p = stockWorld.clone().lerp(slotWorld,u);
+          p.y += Math.sin(u*Math.PI)*0.10;
+          lid.position.copy(p);
+        } else {
+          kukaPose = blendKuka(placePose, KUKA_REST, easeInOut((l-0.85)/0.15));
+          lid.position.copy(slotWorld);
+        }
+      } else if(t>=winEnd){
+        lid.position.copy(slotWorld);
+      }
+    }
+    // after the last product window and before tray leaves, keep last lid docked, arm resting
+    if(t>=T.kukaProc[1] || t<T.kukaProc[0]) applyKukaPose(KUKA_REST); else applyKukaPose(kukaPose);
+    for(let i=0;i<4;i++){
+      const lidPlaceStart = T.kukaProc[0] + (i+0.45)/4*(T.kukaProc[1]-T.kukaProc[0]);
+      ACTIVE.lids[i].visible = trayVisible; // always shown somewhere (stock → transit → placed) while cycle's tray is relevant
+    }
+
+    // ---- VISION SCAN ----
+    const scanning = within(t, T.visionScan);
+    VISION.scanBeam.visible = scanning;
+    if(scanning){
+      const l = localT(t, T.visionScan);
+      VISION.scanBeam.material.opacity = 0.15 + Math.abs(Math.sin(l*Math.PI*4))*0.25;
+    }
+
+    // ---- UR5e ARM + SCREWING ----
+    let urPose = UR_REST;
+    for(let i=0;i<4;i++){
+      const winStart = T.urProc[0] + i*(T.urProc[1]-T.urProc[0])/4;
+      const winEnd = T.urProc[0] + (i+1)*(T.urProc[1]-T.urProc[0])/4;
+      if(within(t,[winStart,winEnd])){
+        const l = localT(t,[winStart,winEnd]);
+        const work = urWorkPose(i);
+        if(l<0.3){ urPose = blendUr(UR_REST, work, easeInOut(l/0.3)); }
+        else if(l<0.8){
+          urPose = work;
+          const spin = (l-0.3)/0.5;
+          UR.bit.rotation.y = spin*60;
+          UR.toolBody.position.y = 0.03 + Math.sin(spin*Math.PI*10)*0.004;
+        } else {
+          urPose = blendUr(work, UR_REST, easeInOut((l-0.8)/0.2));
+          UR.toolBody.position.y = 0.03;
+        }
+      }
+    }
+    if(t>=T.urProc[1] || t<T.urProc[0]){ applyUrPose(UR_REST); UR.toolBody.position.y=0.03; } else applyUrPose(urPose);
+
+    // ---- AMR ----
+    const home = {x:AMR_X, z:AMR_Z};
+    const storagePt = {x:STORAGE_X, z:STORAGE_Z};
+    let amrX=home.x, amrZ=home.z, amrHeading=0, amrMoving=false;
+    if(t < T.amrToStorage[0]){
+      amrX=home.x; amrZ=home.z;
+    } else if(t < T.amrToStorage[1]){
+      const u = easeInOut(localT(t, T.amrToStorage));
+      amrX = lerp(home.x, storagePt.x, u); amrZ = lerp(home.z, storagePt.z, u);
+      amrHeading = Math.atan2(storagePt.x-home.x, storagePt.z-home.z);
+      amrMoving = true;
+    } else if(t < T.dropoff[1]){
+      amrX=storagePt.x; amrZ=storagePt.z;
+      amrHeading = Math.atan2(storagePt.x-home.x, storagePt.z-home.z);
+    } else if(t < T.amrReturn[1]){
+      const u = easeInOut(localT(t, T.amrReturn));
+      amrX = lerp(storagePt.x, home.x, u); amrZ = lerp(storagePt.z, home.z, u);
+      amrHeading = Math.atan2(home.x-storagePt.x, home.z-storagePt.z);
+      amrMoving = true;
+    } else {
+      amrX=home.x; amrZ=home.z;
+    }
+    AMR.group.position.set(amrX,0,amrZ);
+    AMR.group.rotation.y = amrHeading;
+    if(amrMoving){ const spin = totalT*14; AMR.wheels.forEach(w=> w.rotation.x = spin); }
+    AMR.cargo.visible = (t>=T.pickup[1] && t<T.dropoff[1]);
+
+    // ---- STORAGE ACCUMULATION ----
+    const deliveredThisCycle = t>=T.dropoff[1] ? 1 : 0;
+    const delivered = Math.min(cycleCount + deliveredThisCycle, STORAGE.slots.length);
+    STORAGE.slots.forEach((slot, idx)=> slot.visible = idx < delivered);
+
+    // ---- UI: progress + stage pipeline ----
+    updatePlaybackUI(t, cycleCount);
+  }
+
+  // ============================================================
+  //  PLAYBACK STATE
+  // ============================================================
+  const playback = { playing:false, elapsed:0, speed:1, lastFrame:null };
+
+  function fmtTime(s){
+    const m = Math.floor(s/60), sec = Math.floor(s%60);
+    return String(m).padStart(2,'0')+':'+String(sec).padStart(2,'0');
+  }
+
+  const pdFill = document.getElementById('pdFill');
+  const pdTime = document.getElementById('pdTime');
+  const cycleCountEl = document.getElementById('cycleCount');
+  const cycleStageEl = document.getElementById('cycleStage');
+  const liveDot = document.getElementById('liveDot');
+  const pdStagesEl = document.getElementById('pdStages');
+  STAGES.forEach(s=>{
+    const el = document.createElement('div');
+    el.className='pd-stage'; el.dataset.key=s.key;
+    el.innerHTML = '<div class="node"></div><div class="lbl">'+s.label+'</div>';
+    pdStagesEl.appendChild(el);
+  });
+  const stageEls = Array.from(pdStagesEl.children);
+
+  function updatePlaybackUI(t, cycleCount){
+    pdFill.style.width = (t/CYCLE_T*100).toFixed(1)+'%';
+    pdTime.textContent = fmtTime(t);
+    cycleCountEl.textContent = cycleCount;
+    let activeStage = STAGES[0];
+    STAGES.forEach((s,idx)=>{
+      const el = stageEls[idx];
+      if(t >= s.range[1]){ el.classList.add('done'); el.classList.remove('active'); }
+      else if(t >= s.range[0] && t < s.range[1]){ el.classList.add('active'); el.classList.remove('done'); activeStage=s; }
+      else { el.classList.remove('active'); el.classList.remove('done'); }
+    });
+    cycleStageEl.textContent = playback.playing ? activeStage.label : 'Detenido';
+    liveDot.classList.toggle('running', playback.playing);
+  }
+
+  const playBtn = document.getElementById('playBtn');
+  const playIcon = document.getElementById('playIcon');
+  const ICON_PLAY = '<path d="M8 5v14l11-7z"/>';
+  const ICON_PAUSE = '<path d="M6 5h4v14H6zM14 5h4v14h-4z"/>';
+  function setPlaying(on){
+    playback.playing = on;
+    playIcon.innerHTML = on ? ICON_PAUSE : ICON_PLAY;
+    if(on) playback.lastFrame = performance.now();
+  }
+  playBtn.addEventListener('click', ()=> setPlaying(!playback.playing));
+  document.getElementById('resetBtn').addEventListener('click', ()=>{
+    playback.elapsed = 0;
+    applyState(0);
+  });
+  document.querySelectorAll('.speedbtn').forEach(btn=>{
+    btn.addEventListener('click', ()=>{
+      document.querySelectorAll('.speedbtn').forEach(b=>b.classList.remove('active'));
+      btn.classList.add('active');
+      playback.speed = parseFloat(btn.dataset.speed);
+    });
+  });
+
+  applyState(0);
+
+  // ============================================================
+  //  CAMERA CONTROLS (custom orbit, no external deps)
+  // ============================================================
+  const camState = { target: new THREE.Vector3(0,0.9,0), radius: 9, theta: Math.PI/4, phi: 1.0 };
+  function applyCam(){
+    const p = camState;
+    const x = p.target.x + p.radius*Math.sin(p.phi)*Math.sin(p.theta);
+    const y = p.target.y + p.radius*Math.cos(p.phi);
+    const z = p.target.z + p.radius*Math.sin(p.phi)*Math.cos(p.theta);
+    camera.position.set(x,y,z); camera.lookAt(p.target);
+  }
+  function sphericalFrom(pos,target){
+    const off=new THREE.Vector3().subVectors(pos,target); const radius=off.length();
+    const theta=Math.atan2(off.x,off.z); const phi=Math.acos(Math.max(-1,Math.min(1,off.y/radius)));
+    return {radius,theta,phi};
+  }
+  let animReq=null;
+  function goTo(pos,target,dur=750){
+    if(animReq) cancelAnimationFrame(animReq);
+    const startPos=camera.position.clone(); const startTarget=camState.target.clone();
+    const endTarget=new THREE.Vector3(target[0],target[1],target[2]); const endPos=new THREE.Vector3(pos[0],pos[1],pos[2]);
+    const t0=performance.now();
+    function ease(t){ return t<0.5?4*t*t*t:1-Math.pow(-2*t+2,3)/2; }
+    function step(now){
+      let t=Math.min(1,(now-t0)/dur); const e=ease(t);
+      camera.position.copy(startPos.clone().lerp(endPos,e));
+      const curTarget=startTarget.clone().lerp(endTarget,e);
+      camera.lookAt(curTarget); camState.target.copy(curTarget);
+      if(t<1){ animReq=requestAnimationFrame(step); }
+      else { const sp=sphericalFrom(endPos,endTarget); camState.radius=sp.radius; camState.theta=sp.theta; camState.phi=sp.phi; camState.target.copy(endTarget); }
+    }
+    animReq=requestAnimationFrame(step);
+  }
+
+  const VIEWS = {
+    iso:   { pos:[5.6,4.4,6.8],  target:[0,0.9,0] },
+    top:   { pos:[0.02,11,0.02], target:[0,0,0]   },
+    front: { pos:[-6.8,2.1,0.02],target:[0,1.0,0] },
+    side:  { pos:[0.02,2.0,8.2], target:[0,1.0,0] },
+    kuka:  { pos:[KUKA_X-2.1,2.2,KUKA_Z-2.4], target:[KUKA_X,1.25,KUKA_Z-0.1] },
+    ur5e:  { pos:[UR_X+2.1,2.2,UR_Z+2.4],     target:[UR_X,1.25,UR_Z+0.1] },
+    amr:   { pos:[AMR_X+1.9,2.0,AMR_Z+2.4],   target:[AMR_X,1.0,AMR_Z] },
+    storage:{ pos:[STORAGE_X+1.6,1.8,STORAGE_Z+2.0], target:[STORAGE_X,0.6,STORAGE_Z] },
+    flow:  { pos:[2.8,4.6,7.6],  target:[0.2,0.85,0] },
+  };
+
+  const dragState={active:false,x:0,y:0};
+  const canvas = renderer.domElement;
+  canvas.addEventListener('pointerdown', e=>{ dragState.active=true; dragState.x=e.clientX; dragState.y=e.clientY; canvas.classList.add('dragging'); });
+  window.addEventListener('pointerup', ()=>{ dragState.active=false; canvas.classList.remove('dragging'); });
+  window.addEventListener('pointermove', e=>{
+    if(!dragState.active) return;
+    const dx=e.clientX-dragState.x, dy=e.clientY-dragState.y; dragState.x=e.clientX; dragState.y=e.clientY;
+    camState.theta -= dx*0.006;
+    camState.phi = Math.max(0.08, Math.min(Math.PI-0.08, camState.phi - dy*0.006));
+    applyCam();
+  });
+  canvas.addEventListener('wheel', e=>{
+    e.preventDefault();
+    camState.radius = Math.max(1.2, Math.min(18, camState.radius*(1+e.deltaY*0.0012)));
+    applyCam();
+  }, {passive:false});
+  applyCam();
+
+  // ============================================================
+  //  UI WIRING
+  // ============================================================
+  const vtiles = Array.from(document.querySelectorAll('.vtile'));
+  function setActiveView(name){ vtiles.forEach(b=> b.classList.toggle('active', b.dataset.view===name)); }
+  vtiles.forEach(btn=>{
+    btn.addEventListener('click', ()=>{
+      const v = VIEWS[btn.dataset.view]; if(!v) return;
+      setActiveView(btn.dataset.view); goTo(v.pos, v.target);
+    });
+  });
+  setActiveView('iso');
+
+  document.getElementById('toggleLabels').addEventListener('click', function(){
+    this.classList.toggle('on'); const on=this.classList.contains('on');
+    labelSprites.forEach(s=> s.visible=on);
+  });
+  document.getElementById('toggleFlow').addEventListener('click', function(){
+    this.classList.toggle('on'); const on=this.classList.contains('on');
+    flowArrows.forEach(g=> g.visible=on);
+  });
+  document.getElementById('toggleInfo').addEventListener('click', function(){
+    this.classList.toggle('on');
+    document.getElementById('infopanel').classList.toggle('open', this.classList.contains('on'));
+  });
+
+  // ============================================================
+  //  RESIZE + RENDER LOOP
+  // ============================================================
+  function onResize(){
+    const w=viewport.clientWidth, h=viewport.clientHeight;
+    camera.aspect=w/h; camera.updateProjectionMatrix(); renderer.setSize(w,h);
+  }
+  window.addEventListener('resize', onResize);
+
+  function tick(now){
+    requestAnimationFrame(tick);
+    if(playback.playing){
+      if(playback.lastFrame==null) playback.lastFrame = now;
+      const dt = Math.min(0.1, (now - playback.lastFrame)/1000);
+      playback.lastFrame = now;
+      playback.elapsed += dt * playback.speed;
+      applyState(playback.elapsed);
+    } else {
+      playback.lastFrame = null;
+    }
+    renderer.render(scene, camera);
+  }
+  requestAnimationFrame(tick);
+
+  requestAnimationFrame(()=>{
+    document.getElementById('loading').style.display='none';
+    const start = VIEWS.iso;
+    camera.position.set(start.pos[0]*1.6, start.pos[1]*1.5, start.pos[2]*1.6);
+    camera.lookAt(new THREE.Vector3(...start.target));
+    goTo(start.pos, start.target, 1100);
+  });
+
+})();
+</script>
+</body>
+</html>
